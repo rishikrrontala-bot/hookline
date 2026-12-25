@@ -1,0 +1,116 @@
+.clip-video {
+  display: grid;
+  grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(0.85rem, 2.5vw, 1.65rem);
+  padding-block: 1.2rem;
+  border-bottom: 1px solid rgb(164 181 213 / 0.14);
+}
+
+.clip-video__screen {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--rim, var(--ink-600));
+  border-radius: 0.85rem;
+  background: var(--ink-950);
+}
+
+.clip-video__source {
+  position: absolute;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.clip-video__frame {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+}
+
+.clip-video__placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  color: var(--mist-400);
+  font-size: var(--step-small);
+  text-align: center;
+}
+
+.clip-video__control {
+  display: grid;
+  min-width: 0;
+  gap: 0.65rem;
+}
+
+.clip-video__control h4 {
+  font-size: clamp(1.1rem, 2vw, 1.4rem);
+  line-height: 1.2;
+}
+
+.clip-video__note,
+.clip-video__hint {
+  color: var(--mist-400);
+  font-size: var(--step-small);
+}
+
+.clip-video__transport,
+.clip-video__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.clip-video__transport .num {
+  color: var(--cyan-200);
+  font-size: var(--step-label);
+}
+
+.clip-video__transport .btn,
+.clip-video__actions .btn {
+  min-height: 44px;
+}
+
+.clip-video__range,
+.clip-video__progress {
+  display: grid;
+  gap: 0.2rem;
+  font-size: var(--step-small);
+}
+
+.clip-video__range > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 0.5rem;
+}
+
+.clip-video__range input[type='range'],
+.clip-video__progress progress {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--heat-300);
+}
+
+.clip-video__range input[type='range'] { min-height: 30px; }
+
+.clip-video__error {
+  color: var(--rose-400);
+  font-size: var(--step-small);
+}
+
+@media (max-width: 610px) {
+  .clip-video { grid-template-columns: minmax(0, 1fr); }
+  .clip-video__screen { width: min(66%, 190px); justify-self: center; }
+}
+.clip-video__editor summary { cursor: pointer; padding-block: .5rem; font-weight: 600; }
+.clip-video__lines { max-height: 14rem; overflow: auto; padding: .35rem; margin-top: .5rem; }
+.clip-video__lines label { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .6rem; margin-bottom: .45rem; }
+.clip-video__lines span { font-size: .75rem; color: var(--cyan-200); }
+.clip-video__lines textarea { resize: vertical; line-height: 1.4; }

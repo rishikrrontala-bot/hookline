@@ -6,6 +6,7 @@ import { PATTERN_LABELS } from '../../engine/generate/hooks';
 import { renderThumbnailSVG } from '../../engine/generate/thumbnail';
 import { corpusMean } from '../../engine/pipeline';
 import { SignalBars } from './SignalBars';
+import { ClipVideo } from '../video/ClipVideo';
 import { CopyField } from './CopyField';
 
 type Tab = 'copy' | 'captions' | 'thumbnail' | 'signals';
@@ -17,7 +18,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'signals', label: 'Signals' },
 ];
 
-export function ClipDetail({ clip, analysis }: { clip: Clip; analysis: Analysis }) {
+export function ClipDetail({ clip, analysis, videoFile, onCorrect }: { clip: Clip; analysis: Analysis; videoFile: File | null; onCorrect: (index: number, text: string) => void }) {
   const [tab, setTab] = useState<Tab>('copy');
   const id = useId();
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -55,6 +56,10 @@ export function ClipDetail({ clip, analysis }: { clip: Clip; analysis: Analysis 
         </div>
         <ScoreDial score={clip.score} />
       </header>
+
+      {videoFile && analysis.source.hasRealTimings && (
+        <ClipVideo key={`video-${clip.id}`} file={videoFile} clip={clip} onCorrect={onCorrect} />
+      )}
 
       {clip.evidence.length > 0 && (
         <div className="detail__why">

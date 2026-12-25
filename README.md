@@ -2,19 +2,15 @@
 
 # HOOKLINE
 
-**One long-form recording in. A publishable week of channel output out.**
+[Open Hookline](https://rishikrrontala-bot.github.io/hookline/). Choose **Start clipping**, then **Choose video**. For best results use a recent desktop Chrome with an MP4 containing English speech.
 
-HOOKLINE measures where a recording holds attention, cuts it at the points where the subject
-actually changes, and returns ranked clips with rewritten hooks, platform titles, word-timed
-captions, hashtags, thumbnail concepts, chapter markers and a posting schedule.
+Hookline reads the audio locally with MediaBunny and transcribes it with [Whisper Tiny English](https://huggingface.co/onnx-community/whisper-tiny.en) using Transformers.js. The first run downloads the model and WebAssembly runtime. Your video stays in the browser.
 
-It runs entirely in the browser — no account, no upload, no API key — and the identical engine
-runs as a Node CLI that writes the whole package to disk, including an `ffmpeg` script that
-renders each clip vertically with captions burned in.
+1. Pick a ranked clip and press **Play**. The preview starts muted.
+2. Adjust the crop and open **Review and edit captions**. Selecting a line seeks to it. Check names and numbers before exporting.
+3. Choose **Export video**, keep the tab visible for the duration of the clip, then download the 720 × 1280 video. Captions are burned in and the original audio is included. The browser chooses MP4 or WebM.
 
-**→ [Try it](https://rishikrrontala-bot.github.io/hookline/)** · nothing to install, nothing to
-sign up for. Hit *Analyse a transcript*, load a sample, and the whole package is generated in
-your own tab in about 40ms.
+You can also use a transcript alone to generate titles, subtitles, chapters, thumbnail ideas and a schedule. See [limitations](LIMITATIONS.md) for compatibility and timing details.
 
 **→ [Browse real output](examples/the-algorithm-episode/)** without running anything: every file
 in `examples/` was produced by the CLI from the sample transcripts in `samples/`.
@@ -24,7 +20,7 @@ npm install
 npm run dev      # the workspace at http://localhost:5273
 npm run demo     # CLI: analyse the sample and write out/demo
 npm run og       # regenerate the social card from the engine's own curve
-npm test         # 59 tests over the engine
+npm test         # tests for the engine and video helpers
 ```
 
 ---
@@ -156,7 +152,7 @@ src/app/        Vite + React workspace and SVG attention curve
 
 ### Tests
 
-`npm test` runs 59 tests over the engine, and CI gates the deploy on them. They cover the
+`npm test` runs tests for the engine and video helpers, and CI gates the deploy on them. They cover the
 things that would be invisible until a user hit them: every input format and its malformed
 variants, the 0..1 bounds on all eight signals, contiguous topic segmentation, clips that never
 overlap, SRT that parses back to the same timings, and — the invariant this product lives or
@@ -178,8 +174,7 @@ Plain-text transcripts use estimated timings. Check exported captions against th
 
 ## Honest limits
 
-- It analyses **text**. It does not cut video; it emits the timecodes, subtitle files and metadata
-  an editor or the generated `ffmpeg` step consumes.
+- Transcription and caption times are estimates. Review the preview before sharing.
 - It cannot make a bad recording good. If an hour was spent saying nothing, no clipper finds the
   moment, because the moment is not there. This is amplification, not creation.
 - The "time saved" figure is an estimate of manual effort replaced at twelve minutes per clip. It

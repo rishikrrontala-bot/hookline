@@ -62,15 +62,15 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
           <div className="shell hero__content">
             <div className="hero__copy">
               <h1>Find your<br/>best clips.</h1>
-              <p>Turn a long transcript into ranked clip ideas, complete with timestamps, captions and a posting schedule.</p>
+              <p>Turn an English video into ranked vertical clips. Hookline transcribes the speech, adds captions and lets you preview each cut before downloading.</p>
               <div className="hero__actions">
-                <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>Analyse a transcript</button>
+                <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>Start clipping</button>
                 <a className="btn btn--lg" href="#sample">
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M4 2.8Q4 1.5 5.2 2.2L14 7.4Q15 8 14 8.6L5.2 13.8Q4 14.5 4 13.2Z"/></svg>
-                  Try the sample
+                  Try a transcript
                 </a>
               </div>
-              <small><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 018 0v2M10 12v2"/></svg>Runs in your browser. No uploads or sign-up.</small>
+              <small><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 018 0v2M10 12v2"/></svg>Your video stays in your browser. No sign-up.</small>
             </div>
             <SignalPreview analysis={demo} />
           </div>
@@ -266,7 +266,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
                 ['Chapters', 'For the source video, from the same boundaries'],
                 ['Thumbnails', '9:16 layout proofs with overlay text and grab timecode'],
                 ['Schedule', 'A week of slots, each with the reason it landed there'],
-                ['ffmpeg script', 'Renders every clip vertically with captions burned in'],
+                ['Vertical video', 'Upload a video to crop, preview and export captioned clips'],
               ].map(([term, desc]) => (
                 <li key={term}>
                   <h3>{term}</h3>
@@ -281,9 +281,9 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
       {/* ── Close ────────────────────────────────────────────────────────── */}
       <section className="section close-section">
         <div className="shell close">
-          <h2>Bring a transcript.</h2>
+          <h2>Start with a recording.</h2>
           <p className="prose">
-            SRT, WebVTT, a pasted YouTube transcript, or plain prose. The analysis runs locally in your browser.
+            Choose a video with English speech, or paste a transcript for text-only results. Video processing runs in your browser.
           </p>
           <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>
             Open the workspace

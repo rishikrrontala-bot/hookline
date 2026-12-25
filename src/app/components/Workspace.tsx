@@ -5,6 +5,8 @@ import { PLATFORM_LABELS } from '../../engine/generate/titles';
 import { scheduleToCSV } from '../../engine/schedule';
 import { renderThumbnailSVG } from '../../engine/generate/thumbnail';
 import { useAnalysis } from '../hooks/useAnalysis';
+import { correctedClip, type Corrections } from '../video/captionEdits';
+import { transcribeVideo } from '../video/transcribe';
 import { Ridge } from './SignalPreview';
 import { AttentionStrip } from './AttentionStrip';
 import { Logo } from './Logo';
@@ -19,6 +21,20 @@ const panels: readonly Panel[] = ['clips', 'chapters', 'schedule', 'export'];
 const sampleTitle = 'Why your channel stalled at 900 subscribers';
 const defaults = { clipCount: 6, maxClipSec: 60 };
 
+interface VideoTask {
+  file: File;
+  phase: 'running' | 'failed' | 'cancelled';
+  message: string;
+}
+
+function isVideo(file: File): boolean {
+  return /\.(mp4|m4v|webm|mov)$/i.test(file.name) || /^video\/(mp4|webm|quicktime|x-m4v)$/.test(file.type);
+}
+
+function titleFromFile(file: File): string {
+  return file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+}
+
 export function Workspace({ onExit, initialSample = false }: { onExit: () => void; initialSample?: boolean }) {
   const [raw, setRaw] = useState(initialSample ? sampleSRT : '');
   const [title, setTitle] = useState(initialSample ? sampleTitle : '');
@@ -27,6 +43,12 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>('clips');
   const [dragging, setDragging] = useState(false);
+  const [videoDragging, setVideoDragging] = useState(false);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoTask, setVideoTask] = useState<VideoTask | null>(null);
+  const videoController = useRef<AbortController | null>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const videoChooser = useRef<HTMLButtonElement>(null);
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -36,16 +58,31 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
   const scrollToResults = useRef(false);
   const [runSettings, setRunSettings] = useState<AnalysisOptions | null>(null);
 
-  const { state, analysis, error, enhancing, enhanceError, run, reset, enhance } = useAnalysis();
+  const [edits, setEdits] = useState<Record<string, Corrections>>({});
+  const { state, analysis: original, error, enhancing, enhanceError, run, reset, enhance } = useAnalysis();
+  const analysis = useMemo(() => original && ({
+    ...original, clips: original.clips.map(clip => correctedClip(clip, edits[clip.id])),
+  }), [original, edits]);
   const resultsRef = useRef<HTMLHeadingElement>(null);
 
-  const replaceTranscript = useCallback((text: string, sourceTitle?: string) => {
+  const abortVideo = useCallback(() => {
+    const current = videoController.current;
+    videoController.current = null;
+    current?.abort();
+  }, []);
+
+  useEffect(() => abortVideo, [abortVideo]);
+
+  const replaceTranscript = useCallback((text: string, sourceTitle?: string, sourceVideo: File | null = null) => {
     readVersion.current += 1;
+    abortVideo();
+    setVideoTask(null);
+    setVideoFile(sourceVideo);
     setRaw(text);
     if (sourceTitle !== undefined) setTitle(sourceTitle);
     setFileError(null);
     reset();
-  }, [reset]);
+  }, [abortVideo, reset]);
 
   const loadSample = useCallback((which: 'srt' | 'plain') => {
     if (which === 'srt') replaceTranscript(sampleSRT, sampleTitle);
@@ -54,6 +91,7 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
 
   const startRun = useCallback((text: string, settings: AnalysisOptions) => {
     if (!text.trim()) return;
+    setEdits({});
     setSelectedId(null);
     setPanel('clips');
     setFileError(null);
@@ -62,7 +100,51 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
     run(text, settings);
   }, [run]);
 
-  const start = () => startRun(raw, { clipCount, maxClipSec: maxSec, sourceTitle: title.trim() || undefined });
+  const start = () => startRun(raw, { videoSource: Boolean(videoFile), clipCount, maxClipSec: maxSec, sourceTitle: title.trim() || undefined });
+
+  async function loadVideo(file: File | undefined) {
+    if (!file) return;
+    readVersion.current += 1;
+    abortVideo();
+    setFileError(null);
+    if (!isVideo(file) || !file.size) {
+      setVideoTask({
+        file,
+        phase: 'failed',
+        message: file.size ? 'Choose an MP4, WebM, or MOV video.' : 'This video file is empty. Choose another file.',
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    videoController.current = controller;
+    const nextTitle = (!raw.trim() && title.trim()) || titleFromFile(file);
+    const options = { videoSource: true, clipCount, maxClipSec: maxSec, sourceTitle: nextTitle || undefined };
+    setVideoTask({ file, phase: 'running', message: 'Preparing video…' });
+
+    try {
+      const transcript = await transcribeVideo(file, controller.signal, (message) => {
+        if (videoController.current === controller) setVideoTask({ file, phase: 'running', message });
+      });
+      if (videoController.current !== controller) return;
+      if (!transcript.trim()) throw new Error('No speech was detected. Try a video with clear English speech.');
+      videoController.current = null;
+      replaceTranscript(transcript, nextTitle, file);
+      startRun(transcript, options);
+    } catch (err) {
+      if (videoController.current !== controller) return;
+      videoController.current = null;
+      const message = err instanceof Error ? err.message : 'Could not transcribe this video.';
+      setVideoTask({ file, phase: 'failed', message });
+    }
+  }
+
+  function cancelTranscription() {
+    if (videoTask?.phase !== 'running') return;
+    abortVideo();
+    setVideoTask({ ...videoTask, phase: 'cancelled', message: 'Transcription cancelled.' });
+    videoChooser.current?.focus();
+  }
 
   useEffect(() => {
     if (initialSample) startRun(sampleSRT, { ...defaults, sourceTitle: sampleTitle });
@@ -95,17 +177,20 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
         setFileError(`${file.name} is empty. Choose a transcript with spoken text.`);
         return;
       }
-      replaceTranscript(text, file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+      replaceTranscript(text, titleFromFile(file));
     } catch {
       if (version === readVersion.current) setFileError(`Could not read ${file.name}. Try choosing it again.`);
     }
   }, [replaceTranscript]);
 
-  const onDrop = useCallback(async (e: React.DragEvent) => {
+  function dropTranscript(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     setDragging(false);
-    await loadFile(e.dataTransfer.files?.[0]);
-  }, [loadFile]);
+    const file = e.dataTransfer.files[0];
+    if (file && isVideo(file)) void loadVideo(file);
+    else void loadFile(file);
+  }
 
   const selected = analysis?.clips.find((c) => c.id === selectedId) ?? analysis?.clips[0] ?? null;
 
@@ -137,6 +222,7 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
     return words ? words.length : 0;
   }, [raw]);
 
+  const transcribing = videoTask?.phase === 'running';
   const settingsChanged = analysis && runSettings && (
     runSettings.clipCount !== clipCount ||
     runSettings.maxClipSec !== maxSec ||
@@ -164,8 +250,8 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
         <section className="ws__input shell" aria-labelledby="studio-heading">
           <div className="ws__intro">
             <div>
-              <h1 id="studio-heading">Transcript studio</h1>
-              <p>Find the strongest clips in a recording and prepare them to publish.</p>
+              <h1 id="studio-heading">Clip studio</h1>
+              <p>Find the strongest clips in a video or transcript and prepare them to publish.</p>
             </div>
             <p className="ws__privacy">
               <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
@@ -175,12 +261,90 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
               Analysis stays in this browser
             </p>
           </div>
+          <section
+            className={`ws__video${videoDragging ? ' is-dragging' : ''}`}
+            aria-labelledby="video-heading"
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'copy';
+              setVideoDragging(true);
+            }}
+            onDragLeave={(event) => {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                setVideoDragging(false);
+              }
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              setVideoDragging(false);
+              void loadVideo(event.dataTransfer.files[0]);
+            }}
+          >
+            <span className="ws__video-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4.5" width="18" height="15" rx="3" />
+                <path d="m10 9 5 3-5 3z" />
+              </svg>
+            </span>
+            <div className="ws__video-copy">
+              <h2 id="video-heading">{videoFile ? 'Video attached' : 'Start with a video'}</h2>
+              {videoFile ? (
+                <p className="ws__video-name" title={videoFile.name}>{videoFile.name}</p>
+              ) : (
+                <p id="video-formats">Drop an MP4, WebM, or MOV with English speech. Up to 2 hours. First use downloads the speech model.</p>
+              )}
+            </div>
+            <div className="ws__video-actions">
+              <input
+                ref={videoInput}
+                type="file"
+                accept=".mp4,.m4v,.webm,.mov,video/mp4,video/webm,video/quicktime"
+                hidden
+                onChange={(e) => { void loadVideo(e.target.files?.[0]); e.target.value = ''; }}
+              />
+              <button
+                ref={videoChooser}
+                className={`btn ${videoFile || transcribing ? 'btn--ghost' : 'btn--primary'}`}
+                type="button"
+                aria-describedby={videoFile ? undefined : 'video-formats'}
+                onClick={() => videoInput.current?.click()}
+              >
+                {videoFile || transcribing ? 'Choose another video' : 'Choose video'}
+              </button>
+              {transcribing && (
+                <button className="btn btn--ghost" type="button" onClick={cancelTranscription}>
+                  Cancel
+                </button>
+              )}
+              {videoTask && !transcribing && isVideo(videoTask.file) && videoTask.file.size > 0 && (
+                <button className="btn btn--ghost" type="button" onClick={() => void loadVideo(videoTask.file)}>
+                  Retry
+                </button>
+              )}
+            </div>
+            {videoTask && (
+              <div className="ws__video-status" data-phase={videoTask.phase}>
+                <p className="ws__video-name" title={videoTask.file.name}>{videoTask.file.name}</p>
+                <p role={videoTask.phase === 'failed' ? 'alert' : 'status'}>
+                  {videoTask.message}
+                  {transcribing && ' Hookline will analyse the transcript when it’s ready.'}
+                </p>
+              </div>
+            )}
+          </section>
+
           <div className="ws__input-grid">
             <div
               className={`drop${dragging ? ' is-dragging' : ''}`}
-              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes('Files')) return;
+                e.preventDefault();
+                setDragging(true);
+              }}
               onDragLeave={() => setDragging(false)}
-              onDrop={onDrop}
+              onDrop={dropTranscript}
             >
               <div className="drop__head">
                 <label htmlFor="transcript">Transcript</label>
@@ -201,9 +365,14 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
                 placeholder="Paste your transcript here, or choose a file below."
                 aria-describedby="transcript-format"
                 value={raw}
-                onChange={(e) => replaceTranscript(e.target.value)}
+                onChange={(e) => replaceTranscript(e.target.value, undefined, e.target.value.trim() ? videoFile : null)}
                 spellCheck={false}
               />
+              {videoFile && (
+                <p className="ws__transcript-note">
+                  Review names and timestamps. Running analysis again resets individual caption edits.
+                </p>
+              )}
               <div className="drop__foot">
                 <p id="transcript-format">
                   {wordCount ? <span className="num">{wordCount.toLocaleString()} words</span> : 'SRT, VTT, or plain text'}
@@ -268,7 +437,7 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
                 type="button"
                 className="btn btn--primary btn--block"
                 onClick={start}
-                disabled={!raw.trim() || state === 'running'}
+                disabled={!raw.trim() || state === 'running' || transcribing}
               >
                 {state === 'running' ? 'Analysing…' : analysis ? 'Analyse again' : 'Analyse recording'}
               </button>
@@ -329,6 +498,9 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
                 </p>
               </div>
               {!analysis.source.hasRealTimings && <p className="timing-note">{timingNote}</p>}
+              {videoFile && analysis.source.hasRealTimings && (
+                <p className="timing-note">Select a clip below to preview the crop, correct captions and export video.</p>
+              )}
               <AttentionStrip analysis={analysis} selectedId={selected.id} onSelect={id => { setSelectedId(id); setPanel('clips'); }} />
             </section>
 
@@ -363,12 +535,22 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
                       </li>
                     ))}
                   </ol>
-                  <ClipDetail clip={selected} analysis={analysis} />
+                  <ClipDetail
+                    clip={selected}
+                    analysis={analysis}
+                    videoFile={videoFile}
+                    onCorrect={(index, text) => setEdits(prev => ({
+                      ...prev, [selected.id]: { ...prev[selected.id], [index]: text },
+                    }))}
+                  />
                 </div>
               )}
 
               {panel === 'chapters' && <Chapters analysis={analysis} />}
               {panel === 'schedule' && <Schedule analysis={analysis} />}
+              {panel === 'export' && videoFile && (
+                <p className="timing-note">For a captioned video, <button type="button" className="btn btn--ghost" onClick={() => setPanel('clips')}>Return to clips</button> and choose Export video.</p>
+              )}
               {panel === 'export' && <Export analysis={analysis} title={runSettings?.sourceTitle ?? ''} />}
             </section>
           </div>

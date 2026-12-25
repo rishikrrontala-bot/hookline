@@ -45,7 +45,8 @@ export function analyze(raw: string, options: AnalysisOptions = {}): Analysis {
   const surfaceForms = buildSurfaceForms(plain);
   mark('parse', 'Segment', `${plain.length} sentences · ${vocab.idf.size} distinct terms`, t);
 
-  if (plain.length < 6) return emptyAnalysis(source, stages);
+  const linkedVideo = options.videoSource && source.hasRealTimings;
+  if (plain.length < (linkedVideo ? 2 : 6)) return emptyAnalysis(source, stages);
 
   // ── 3. Signal scoring ────────────────────────────────────────────────────
   t = now();
@@ -61,6 +62,9 @@ export function analyze(raw: string, options: AnalysisOptions = {}): Analysis {
   // ── 5. Candidate windows + NMS ───────────────────────────────────────────
   t = now();
   const candidates = buildCandidates(sentences, boundaries, segments, { minSec, maxSec });
+  if (linkedVideo && !candidates.length && options.minClipSec === undefined) {
+    candidates.push(...buildCandidates(sentences, boundaries, segments, { minSec: 3, maxSec }));
+  }
   const picked = selectClips(candidates, clipCount);
   mark('extract', 'Extract', `${candidates.length.toLocaleString()} windows → ${picked.length} clips`, t);
 

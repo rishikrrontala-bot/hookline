@@ -205,6 +205,8 @@ export interface PipelineStage {
 }
 
 export interface AnalysisOptions {
+  /** A linked video can yield a single short cut from a few timed cues. */
+  videoSource?: boolean;
   /** How many clips to extract. */
   clipCount?: number;
   minClipSec?: number;
