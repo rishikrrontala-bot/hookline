@@ -10,27 +10,32 @@ export function CopyField({
   multiline?: boolean;
   tone?: 'default' | 'heat' | 'code';
 }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<'ready' | 'copied' | 'selected'>('ready');
   const timer = useRef<number>();
+  const field = useRef<HTMLParagraphElement>(null);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    setStatus('ready');
+    return () => window.clearTimeout(timer.current);
+  }, [value]);
 
   const copy = async () => {
+    window.clearTimeout(timer.current);
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 1800);
+      setStatus('copied');
+      timer.current = window.setTimeout(() => setStatus('ready'), 2200);
     } catch {
       // Clipboard is blocked in some embedded contexts; select the text instead
       // so the copy is still one keystroke away.
-      const node = document.getElementById(`field-${label.replace(/\W/g, '')}`);
-      if (node) {
+      const node = field.current;
+      const selection = window.getSelection();
+      if (node && selection) {
         const range = document.createRange();
         range.selectNodeContents(node);
-        const sel = window.getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(range);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        setStatus('selected');
       }
     }
   };
@@ -41,12 +46,15 @@ export function CopyField({
         <span className="label">{label}</span>
         <div className="field__meta">
           {meta && <span className="field__count num">{meta}</span>}
-          <button type="button" className="field__copy" onClick={copy}>
-            {copied ? 'Copied' : 'Copy'}
+          <button type="button" className="field__copy" onClick={copy} aria-label={`Copy ${label}`}>
+            {status === 'copied' ? 'Copied' : 'Copy'}
           </button>
         </div>
       </div>
-      <p className="field__value" id={`field-${label.replace(/\W/g, '')}`}>{value}</p>
+      <p className="field__value" ref={field}>{value}</p>
+      <span role="status" className={status === 'selected' ? 'field__status' : 'visually-hidden'}>
+        {status === 'copied' ? `${label} copied.` : status === 'selected' ? 'Text selected. Use your system copy command.' : ''}
+      </span>
     </div>
   );
 }

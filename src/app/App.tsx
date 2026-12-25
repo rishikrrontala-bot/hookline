@@ -1,32 +1,34 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Landing } from './components/Landing';
 import { Workspace } from './components/Workspace';
 
-type View = 'landing' | 'workspace';
+function route() {
+  const hash = location.hash;
+  return hash === '#workspace' || hash === '#sample' ? hash : '';
+}
 
 export function App() {
-  const [view, setView] = useState<View>(() =>
-    window.location.hash === '#workspace' ? 'workspace' : 'landing',
-  );
-
+  const [view, setView] = useState(route);
   useEffect(() => {
-    const sync = () => setView(window.location.hash === '#workspace' ? 'workspace' : 'landing');
+    const sync = () => setView(route());
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
-
-  const go = useCallback((next: View) => {
-    window.location.hash = next === 'workspace' ? '#workspace' : '';
-    setView(next);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
+  useEffect(() => {
+    if (!view && location.hash) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    } else window.scrollTo(0, 0);
+  }, [view]);
 
   return (
     <>
-      <a className="skip-link" href="#main">Skip to content</a>
-      {view === 'landing'
-        ? <Landing onEnter={() => go('workspace')} />
-        : <Workspace onExit={() => go('landing')} />}
+      <a className="skip-link" href="#main" onClick={event => {
+        event.preventDefault();
+        document.getElementById('main')?.focus();
+      }}>Skip to content</a>
+      {view
+        ? <Workspace key={view} initialSample={view === '#sample'} onExit={() => { location.hash = ''; }} />
+        : <Landing onEnter={() => { location.hash = 'workspace'; }} />}
     </>
   );
 }

@@ -1,5 +1,11 @@
 # Design
 
+## Glass studio revision
+
+The current interface uses graphite glass for the sample preview, transcript editor and output selector. Dense reading surfaces keep text legible. Orange identifies the main action and the selected interval. Cyan marks topic boundaries. The SVG ridge illustrates the smoothed score, while the timeline shows clip positions. Under reduced motion the output selector moves instantly. These decisions supersede the material, terrain and motion notes in the original brief below.
+
+## Original brief
+
 ## The world: Signal Room
 
 A mastering suite at 2am. The reference is not software — it is **instrumentation**: a broadcast QC bay, an oscilloscope, a color-grading room. Rooms where someone is looking at a *measurement of a performance* and deciding what survives. Calibrated, dim, expensive, and completely uninterested in impressing you.

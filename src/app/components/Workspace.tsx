@@ -1,24 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Analysis } from '../../engine/types';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Analysis, AnalysisOptions } from '../../engine/types';
 import { formatTimecode, humanDuration } from '../../engine/ingest';
 import { PLATFORM_LABELS } from '../../engine/generate/titles';
 import { scheduleToCSV } from '../../engine/schedule';
 import { renderThumbnailSVG } from '../../engine/generate/thumbnail';
-import { useAnalysis, STAGE_PLAN } from '../hooks/useAnalysis';
-import { AttentionTerrain } from '../three/AttentionTerrain';
+import { useAnalysis } from '../hooks/useAnalysis';
+import { Ridge } from './SignalPreview';
 import { AttentionStrip } from './AttentionStrip';
 import { Logo } from './Logo';
 import { ClipDetail } from './ClipDetail';
+import { glassLens } from './glassLens';
 import sampleSRT from '../../../samples/the-algorithm-episode.srt?raw';
 import samplePlain from '../../../samples/founder-interview.txt?raw';
 
 type Panel = 'clips' | 'chapters' | 'schedule' | 'export';
+const timingNote = 'Timestamps are estimated from plain text. Check them against the recording before publishing.';
+const panels: readonly Panel[] = ['clips', 'chapters', 'schedule', 'export'];
+const sampleTitle = 'Why your channel stalled at 900 subscribers';
+const defaults = { clipCount: 6, maxClipSec: 60 };
 
-export function Workspace({ onExit }: { onExit: () => void }) {
-  const [raw, setRaw] = useState('');
-  const [title, setTitle] = useState('');
-  const [clipCount, setClipCount] = useState(6);
-  const [maxSec, setMaxSec] = useState(60);
+export function Workspace({ onExit, initialSample = false }: { onExit: () => void; initialSample?: boolean }) {
+  const [raw, setRaw] = useState(initialSample ? sampleSRT : '');
+  const [title, setTitle] = useState(initialSample ? sampleTitle : '');
+  const [clipCount, setClipCount] = useState(defaults.clipCount);
+  const [maxSec, setMaxSec] = useState(defaults.maxClipSec);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>('clips');
   const [dragging, setDragging] = useState(false);
@@ -26,50 +31,75 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const [showKey, setShowKey] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const transcriptInput = useRef<HTMLTextAreaElement>(null);
+  const readVersion = useRef(0);
+  const scrollToResults = useRef(false);
+  const [runSettings, setRunSettings] = useState<AnalysisOptions | null>(null);
 
-  const { state, analysis, progress, stageIndex, error, enhancing, enhanceError, run, reset, enhance } = useAnalysis();
-  const resultsRef = useRef<HTMLDivElement>(null);
+  const { state, analysis, error, enhancing, enhanceError, run, reset, enhance } = useAnalysis();
+  const resultsRef = useRef<HTMLHeadingElement>(null);
 
-  const loadSample = useCallback((which: 'srt' | 'plain') => {
-    if (which === 'srt') {
-      setRaw(sampleSRT);
-      setTitle('Why your channel stalled at 900 subscribers');
-    } else {
-      setRaw(samplePlain);
-      setTitle('Founder interview — shipping under constraint');
-    }
+  const replaceTranscript = useCallback((text: string, sourceTitle?: string) => {
+    readVersion.current += 1;
+    setRaw(text);
+    if (sourceTitle !== undefined) setTitle(sourceTitle);
+    setFileError(null);
     reset();
   }, [reset]);
 
-  const start = useCallback(() => {
-    if (!raw.trim()) return;
+  const loadSample = useCallback((which: 'srt' | 'plain') => {
+    if (which === 'srt') replaceTranscript(sampleSRT, sampleTitle);
+    else replaceTranscript(samplePlain, 'Founder interview — shipping under constraint');
+  }, [replaceTranscript]);
+
+  const startRun = useCallback((text: string, settings: AnalysisOptions) => {
+    if (!text.trim()) return;
     setSelectedId(null);
     setPanel('clips');
-    run(raw, { clipCount, maxClipSec: maxSec, sourceTitle: title || undefined });
-  }, [raw, clipCount, maxSec, title, run]);
+    setFileError(null);
+    setRunSettings(settings);
+    scrollToResults.current = true;
+    run(text, settings);
+  }, [run]);
+
+  const start = () => startRun(raw, { clipCount, maxClipSec: maxSec, sourceTitle: title.trim() || undefined });
 
   useEffect(() => {
-    if (state === 'done' && analysis?.clips.length) {
-      setSelectedId((prev) => prev ?? analysis.clips[0].id);
-      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    if (initialSample) startRun(sampleSRT, { ...defaults, sourceTitle: sampleTitle });
+  }, [initialSample, startRun]);
+
+  useEffect(() => {
+    if (state !== 'done' || !analysis?.clips.length || !scrollToResults.current) return;
+    scrollToResults.current = false;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    resultsRef.current?.focus({ preventScroll: true });
+    resultsRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
   }, [state, analysis]);
 
   /** Shared by the drop zone and the file picker. */
   const loadFile = useCallback(async (file: File | undefined | null) => {
     if (!file) return;
-    // A dropped .mp4 would otherwise be read as gibberish and analysed as prose.
-    if (file.size > 12_000_000) { setFileError('That file is over 12 MB — transcripts are text, so this is probably not one.'); return; }
-    const text = await file.text();
-    if (/[\u0000-\u0008\u000E-\u001F]/.test(text.slice(0, 2000))) {
-      setFileError(`${file.name} does not look like text. Bring an .srt, .vtt or .txt transcript.`);
+    const version = ++readVersion.current;
+    if (file.size > 12_000_000) {
+      setFileError('That file exceeds 12 MB. Choose a smaller transcript.');
       return;
     }
-    setFileError(null);
-    setRaw(text);
-    setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
-    reset();
-  }, [reset]);
+    try {
+      const text = await file.text();
+      if (version !== readVersion.current) return;
+      if (/[\u0000-\u0008\u000E-\u001F]/.test(text.slice(0, 2000))) {
+        setFileError(`${file.name} does not look like text. Choose an SRT, VTT, or TXT transcript.`);
+        return;
+      }
+      if (!text.trim()) {
+        setFileError(`${file.name} is empty. Choose a transcript with spoken text.`);
+        return;
+      }
+      replaceTranscript(text, file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+    } catch {
+      if (version === readVersion.current) setFileError(`Could not read ${file.name}. Try choosing it again.`);
+    }
+  }, [replaceTranscript]);
 
   const onDrop = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
@@ -79,15 +109,21 @@ export function Workspace({ onExit }: { onExit: () => void }) {
 
   const selected = analysis?.clips.find((c) => c.id === selectedId) ?? analysis?.clips[0] ?? null;
 
-  const terrainData = useMemo(() => {
-    if (!analysis) return { curve: [], clips: [], boundaries: [] };
-    const dur = analysis.stats.durationSec || 1;
-    return {
-      curve: analysis.curve.map((p) => p.v),
-      clips: analysis.clips.map((c) => ({ start: c.start / dur, end: c.end / dur, score: c.score / 100 })),
-      boundaries: analysis.boundaries.map((b) => b.timeSec / dur),
+  // Restore the horizontal list without scrolling the entire page.
+  const clipList = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const list = clipList.current;
+    const item = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!list || !item) return;
+    const align = () => {
+      if (list.scrollWidth <= list.clientWidth) return;
+      list.scrollLeft += item.getBoundingClientRect().left - list.getBoundingClientRect().left - 8;
     };
-  }, [analysis]);
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [panel, selected?.id]);
 
   // Counted the way the engine counts, so the input and the result never
   // disagree: subtitle indices and timecodes are not words.
@@ -101,247 +137,289 @@ export function Workspace({ onExit }: { onExit: () => void }) {
     return words ? words.length : 0;
   }, [raw]);
 
+  const settingsChanged = analysis && runSettings && (
+    runSettings.clipCount !== clipCount ||
+    runSettings.maxClipSec !== maxSec ||
+    (runSettings.sourceTitle ?? '') !== title.trim()
+  );
+
   return (
     <div className="ws">
       <header className="ws__bar">
-        <button type="button" className="ws__back" onClick={onExit}>
-          <span className="ws__back-arrow" aria-hidden="true">←</span>
-          <Logo size={24} />
-          <span className="visually-hidden">Back to the overview</span>
-        </button>
-        {analysis && state === 'done' && (
-          <p className="ws__summary num">
-            {humanDuration(analysis.stats.durationSec)} · {analysis.stats.wordCount.toLocaleString()} words ·{' '}
-            {analysis.stats.clipCount} clips · {analysis.stats.segmentCount} segments
-          </p>
-        )}
+        <div className="shell ws__bar-inner">
+          <button type="button" className="ws__back" onClick={onExit}>
+            <span className="ws__back-arrow" aria-hidden="true">←</span>
+            <Logo size={24} />
+            <span className="visually-hidden">Back to the overview</span>
+          </button>
+          {analysis && state === 'done' ? (
+            <p className="ws__summary num">
+              {humanDuration(analysis.stats.durationSec)} <span aria-hidden="true">/</span> {analysis.stats.clipCount} clips
+            </p>
+          ) : null}
+        </div>
       </header>
 
-      <section className="ws__input shell" aria-label="Transcript input">
-        <div className="ws__input-grid">
-          <div
-            className={`drop${dragging ? ' is-dragging' : ''}`}
-            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-          >
-            <label className="visually-hidden" htmlFor="transcript">Transcript</label>
-            <textarea
-              id="transcript"
-              className="drop__area"
-              placeholder={'Paste a transcript, choose a file, or drop an .srt / .vtt / .txt here.\n\nSRT, WebVTT, pasted YouTube transcripts with timecodes, and plain prose all work. Nothing is uploaded — the engine runs in this tab.'}
-              value={raw}
-              onChange={(e) => { setRaw(e.target.value); if (state !== 'idle') reset(); }}
-              spellCheck={false}
-            />
-            <div className="drop__foot">
-              <span className="num">{wordCount ? `${wordCount.toLocaleString()} words` : 'empty'}</span>
-              <div className="drop__samples">
-                {/* A drop zone is unusable on a phone — there is nothing to drag
-                    from — so the picker is the only way in on mobile. */}
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept=".srt,.vtt,.txt,.sbv,text/plain"
-                  className="visually-hidden"
-                  onChange={(e) => { void loadFile(e.target.files?.[0]); e.target.value = ''; }}
-                />
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => fileInput.current?.click()}>
-                  Choose file
-                </button>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadSample('srt')}>
-                  SRT sample
-                </button>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadSample('plain')}>
-                  Text sample
-                </button>
+      <main id="main" tabIndex={-1}>
+        <section className="ws__input shell" aria-labelledby="studio-heading">
+          <div className="ws__intro">
+            <div>
+              <h1 id="studio-heading">Transcript studio</h1>
+              <p>Find the strongest clips in a recording and prepare them to publish.</p>
+            </div>
+            <p className="ws__privacy">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
+                <rect x="4.5" y="8.5" width="11" height="8" rx="2" />
+                <path d="M7 8.5V6a3 3 0 0 1 6 0v2.5M10 11.5v2" />
+              </svg>
+              Analysis stays in this browser
+            </p>
+          </div>
+          <div className="ws__input-grid">
+            <div
+              className={`drop${dragging ? ' is-dragging' : ''}`}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+            >
+              <div className="drop__head">
+                <label htmlFor="transcript">Transcript</label>
+                {raw && (
+                  <button
+                    className="ws__text-button"
+                    type="button"
+                    onClick={() => { replaceTranscript('', ''); transcriptInput.current?.focus(); }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <textarea
+                ref={transcriptInput}
+                id="transcript"
+                className="drop__area"
+                placeholder="Paste your transcript here, or choose a file below."
+                aria-describedby="transcript-format"
+                value={raw}
+                onChange={(e) => replaceTranscript(e.target.value)}
+                spellCheck={false}
+              />
+              <div className="drop__foot">
+                <p id="transcript-format">
+                  {wordCount ? <span className="num">{wordCount.toLocaleString()} words</span> : 'SRT, VTT, or plain text'}
+                </p>
+                <div className="drop__samples">
+                  {/* A drop zone is unusable on a phone — there is nothing to drag
+                      from — so the picker is the only way in on mobile. */}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".srt,.vtt,.txt,.sbv,text/plain"
+                    hidden
+                    onChange={(e) => { void loadFile(e.target.files?.[0]); e.target.value = ''; }}
+                  />
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => fileInput.current?.click()}>
+                    Choose file
+                  </button>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadSample('srt')}>
+                    SRT sample
+                  </button>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadSample('plain')}>
+                    Text sample
+                  </button>
+                </div>
               </div>
             </div>
+
+            <aside className="controls" aria-labelledby="settings-heading">
+              <h2 id="settings-heading">Clip settings</h2>
+              <div className="controls__field">
+                <label className="label" htmlFor="ws-title">Recording title</label>
+                <input
+                  id="ws-title"
+                  className="input"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Used in descriptions"
+                />
+              </div>
+
+              <div className="controls__field">
+                <label className="label" htmlFor="ws-clips">
+                  Clips <span className="num controls__val">{clipCount}</span>
+                </label>
+                <input
+                  id="ws-clips" type="range" min={3} max={12} step={1}
+                  value={clipCount} onChange={(e) => setClipCount(Number(e.target.value))}
+                />
+              </div>
+
+              <div className="controls__field">
+                <label className="label" htmlFor="ws-max">
+                  Max length <span className="num controls__val">{maxSec}s</span>
+                </label>
+                <input
+                  id="ws-max" type="range" min={20} max={180} step={5}
+                  value={maxSec} onChange={(e) => setMaxSec(Number(e.target.value))}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="btn btn--primary btn--block"
+                onClick={start}
+                disabled={!raw.trim() || state === 'running'}
+              >
+                {state === 'running' ? 'Analysing…' : analysis ? 'Analyse again' : 'Analyse recording'}
+              </button>
+
+              {settingsChanged && <p className="controls__status" role="status">Run analysis again to apply these settings.</p>}
+
+              <details className="controls__opt">
+                <summary>Rewrite with Claude (optional)</summary>
+                <p className="controls__note">
+                  With your API key, Hookline sends clip text to Anthropic to rewrite hooks and titles.
+                  Analysis and downloads work without a key.
+                </p>
+                <div className="controls__key">
+                  <input
+                    className="input"
+                    type={showKey ? 'text' : 'password'}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="sk-ant-…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Anthropic API key"
+                  />
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowKey((s) => !s)}>
+                    {showKey ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--block"
+                  disabled={!apiKey || !analysis || enhancing}
+                  onClick={() => enhance(apiKey)}
+                >
+                  {enhancing ? 'Rewriting…' : 'Rewrite hooks and titles'}
+                </button>
+                {enhanceError && <p className="controls__error">{enhanceError} — deterministic output kept.</p>}
+              </details>
+            </aside>
           </div>
 
-          <aside className="controls">
-            <div className="controls__field">
-              <label className="label" htmlFor="ws-title">Recording title</label>
-              <input
-                id="ws-title"
-                className="input"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Used in descriptions"
-              />
-            </div>
+          {(fileError || error) && <p className="ws__error" role="alert">{fileError ?? error}</p>}
+        </section>
 
-            <div className="controls__field">
-              <label className="label" htmlFor="ws-clips">
-                Clips <span className="num controls__val">{clipCount}</span>
-              </label>
-              <input
-                id="ws-clips" type="range" min={3} max={12} step={1}
-                value={clipCount} onChange={(e) => setClipCount(Number(e.target.value))}
-              />
-            </div>
+        {state === 'running' && <p className="shell" role="status">Analysing transcript…</p>}
 
-            <div className="controls__field">
-              <label className="label" htmlFor="ws-max">
-                Max length <span className="num controls__val">{maxSec}s</span>
-              </label>
-              <input
-                id="ws-max" type="range" min={20} max={180} step={5}
-                value={maxSec} onChange={(e) => setMaxSec(Number(e.target.value))}
-              />
-            </div>
+        {state === 'done' && analysis && selected && (
+          <div className="ws__results" role="region" aria-label="Analysis results">
+            <section className="ws__terrain" aria-hidden="true">
+              <Ridge curve={analysis.curve} />
+            </section>
 
-            <button
-              type="button"
-              className="btn btn--primary btn--block"
-              onClick={start}
-              disabled={!raw.trim() || state === 'running'}
-            >
-              {state === 'running' ? 'Analysing…' : 'Analyse recording'}
-            </button>
-
-            <details className="controls__opt">
-              <summary>Optional: rewrite copy with Claude</summary>
-              <p className="controls__note">
-                The result below is already complete. A key only rewrites hooks and titles —
-                clips, timings, captions and chapters are measurements and are never sent for rewriting.
-                The key stays in this tab.
-              </p>
-              <div className="controls__key">
-                <input
-                  className="input"
-                  type={showKey ? 'text' : 'password'}
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-ant-…"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="Anthropic API key"
-                />
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowKey((s) => !s)}>
-                  {showKey ? 'Hide' : 'Show'}
-                </button>
+            <section className="shell ws__curve" aria-label="Attention curve">
+              <div className="ws__curve-head">
+                <h2 ref={resultsRef} tabIndex={-1}>Attention across the recording</h2>
+                <p className="ws__legend">
+                  <span className="key key--heat" /> selected clip
+                  <span className="key key--cyan" /> topic boundary
+                </p>
               </div>
-              <button
-                type="button"
-                className="btn btn--ghost btn--block"
-                disabled={!apiKey || !analysis || enhancing}
-                onClick={() => enhance(apiKey)}
-              >
-                {enhancing ? 'Rewriting…' : 'Rewrite hooks and titles'}
-              </button>
-              {enhanceError && <p className="controls__error">{enhanceError} — deterministic output kept.</p>}
-            </details>
-          </aside>
-        </div>
+              {!analysis.source.hasRealTimings && <p className="timing-note">{timingNote}</p>}
+              <AttentionStrip analysis={analysis} selectedId={selected.id} onSelect={id => { setSelectedId(id); setPanel('clips'); }} />
+            </section>
 
-        {(fileError || error) && <p className="ws__error" role="alert">{fileError ?? error}</p>}
-      </section>
+            <OutputNav analysis={analysis} panel={panel} onSelect={setPanel} />
 
-      {state === 'running' && <StageRunner index={stageIndex} progress={progress} />}
-
-      {state === 'done' && analysis && selected && (
-        <div className="ws__results" ref={resultsRef}>
-          <section className="ws__terrain" aria-hidden="true">
-            <AttentionTerrain
-              curve={terrainData.curve}
-              clips={terrainData.clips}
-              boundaries={terrainData.boundaries}
-              reveal={1}
-              view="panel"
-              className="ws__canvas"
-            />
-          </section>
-
-          <section className="shell ws__curve" aria-label="Attention curve">
-            <div className="ws__curve-head">
-              <h2>Attention across the recording</h2>
-              <p className="ws__legend">
-                <span className="key key--heat" /> selected clip
-                <span className="key key--cyan" /> topic boundary
-              </p>
-            </div>
-            <AttentionStrip analysis={analysis} selectedId={selected.id} onSelect={setSelectedId} />
-          </section>
-
-          <nav className="shell panels" aria-label="Output">
-            {(['clips', 'chapters', 'schedule', 'export'] as Panel[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={`panels__tab${panel === p ? ' is-active' : ''}`}
-                onClick={() => setPanel(p)}
-                aria-pressed={panel === p}
-              >
-                {p === 'clips' ? `Clips (${analysis.clips.length})`
-                  : p === 'chapters' ? `Chapters (${analysis.seo.chapters.length})`
-                  : p === 'schedule' ? `Schedule (${analysis.schedule.length})`
-                  : 'Export'}
-              </button>
-            ))}
-          </nav>
-
-          <section className="shell ws__panel">
-            {panel === 'clips' && (
-              <div className="ws__clips">
-                <ol className="cliplist">
-                  {analysis.clips.map((clip) => (
-                    <li key={clip.id}>
-                      <button
-                        type="button"
-                        className={`cliplist__item${clip.id === selected.id ? ' is-active' : ''}`}
-                        onClick={() => setSelectedId(clip.id)}
-                        aria-current={clip.id === selected.id}
-                      >
-                        <span className="cliplist__rank num">{String(clip.rank).padStart(2, '0')}</span>
-                        <span className="cliplist__body">
-                          <span className="cliplist__hook">{clip.hook}</span>
-                          <span className="cliplist__meta num">
-                            {formatTimecode(clip.start)} · {clip.durationSec.toFixed(0)}s
-                          </span>
-                        </span>
-                        <span
-                          className="cliplist__score num"
-                          style={{ '--heat': `${clip.score / 100}` } as React.CSSProperties}
+            <section className="shell ws__panel">
+              {panel === 'clips' && (
+                <div className="ws__clips">
+                  <ol className="cliplist" ref={clipList}>
+                    {analysis.clips.map((clip) => (
+                      <li key={clip.id}>
+                        <button
+                          type="button"
+                          className={`cliplist__item${clip.id === selected.id ? ' is-active' : ''}`}
+                          onClick={() => setSelectedId(clip.id)}
+                          aria-current={clip.id === selected.id}
                         >
-                          {clip.score.toFixed(0)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-                <ClipDetail clip={selected} analysis={analysis} />
-              </div>
-            )}
+                          <span className="cliplist__rank num">{String(clip.rank).padStart(2, '0')}</span>
+                          <span className="cliplist__body">
+                            <span className="cliplist__hook">{clip.hook}</span>
+                            <span className="cliplist__meta num">
+                              {formatTimecode(clip.start)} · {clip.durationSec.toFixed(0)}s
+                            </span>
+                          </span>
+                          <span
+                            className="cliplist__score num"
+                            style={{ '--heat': `${clip.score / 100}` } as React.CSSProperties}
+                          >
+                            {clip.score.toFixed(0)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                  <ClipDetail clip={selected} analysis={analysis} />
+                </div>
+              )}
 
-            {panel === 'chapters' && <Chapters analysis={analysis} />}
-            {panel === 'schedule' && <Schedule analysis={analysis} />}
-            {panel === 'export' && <Export analysis={analysis} title={title} />}
-          </section>
-        </div>
-      )}
+              {panel === 'chapters' && <Chapters analysis={analysis} />}
+              {panel === 'schedule' && <Schedule analysis={analysis} />}
+              {panel === 'export' && <Export analysis={analysis} title={runSettings?.sourceTitle ?? ''} />}
+            </section>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
 
-function StageRunner({ index, progress }: { index: number; progress: number }) {
+function OutputNav({ analysis, panel, onSelect }: {
+  analysis: Analysis;
+  panel: Panel;
+  onSelect: (panel: Panel) => void;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const lens = useRef<ReturnType<typeof glassLens> | null>(null);
+  useLayoutEffect(() => {
+    if (!track.current) return;
+    const control = glassLens(track.current);
+    lens.current = control;
+    return () => { control.destroy(); lens.current = null; };
+  }, []);
+
+  useLayoutEffect(() => {
+    const button = track.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (button) lens.current?.select(button);
+  }, [panel]);
+
+  const labels = {
+    clips: `Clips (${analysis.clips.length})`,
+    chapters: `Chapters (${analysis.seo.chapters.length})`,
+    schedule: `Schedule (${analysis.schedule.length})`,
+    export: 'Export',
+  };
+
   return (
-    <section className="shell runner" aria-live="polite" aria-label="Analysis progress">
-      <div className="runner__meter">
-        <span style={{ transform: `scaleX(${progress})` }} />
-      </div>
-      <ol className="runner__stages">
-        {STAGE_PLAN.map((stage, i) => (
-          <li
-            key={stage.key}
-            className={`runner__stage${i < index ? ' is-done' : ''}${i === index ? ' is-active' : ''}`}
+    <nav className="shell" aria-label="Output">
+      <div ref={track} className="panels glass-track">
+        {panels.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className="panels__tab"
+            onClick={() => onSelect(item)}
+            aria-pressed={panel === item}
           >
-            <span className="runner__label">{stage.label}</span>
-            <span className="runner__detail">{stage.detail}</span>
-          </li>
+            {labels[item]}
+          </button>
         ))}
-      </ol>
-    </section>
+      </div>
+    </nav>
   );
 }
 
@@ -401,32 +479,34 @@ function Schedule({ analysis }: { analysis: Analysis }) {
           Download schedule.csv
         </Download>
       </div>
-      <table className="table">
-        <thead>
-          <tr>
-            <th scope="col">When</th>
-            <th scope="col">Platform</th>
-            <th scope="col">Clip</th>
-            <th scope="col">Why this slot</th>
-          </tr>
-        </thead>
-        <tbody>
-          {analysis.schedule.map((s, i) => {
-            const clip = byId.get(s.clipId);
-            return (
-              <tr key={i}>
-                <td className="num table__when">
-                  <span className="table__day">{s.dayLabel.slice(0, 3)}</span>
-                  <span className="table__time">{s.time}</span>
-                </td>
-                <td>{PLATFORM_LABELS[s.platform]}</td>
-                <td className="table__clip">{clip?.hook}</td>
-                <td className="table__why">{s.rationale}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="schedule-scroll" tabIndex={0} role="region" aria-label="Posting schedule">
+        <table className="table">
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">Platform</th>
+              <th scope="col">Clip</th>
+              <th scope="col">Why this slot</th>
+            </tr>
+          </thead>
+          <tbody>
+            {analysis.schedule.map((s, i) => {
+              const clip = byId.get(s.clipId);
+              return (
+                <tr key={i}>
+                  <td className="num table__when">
+                    <span className="table__day">{s.dayLabel.slice(0, 3)}</span>
+                    <span className="table__time">{s.time}</span>
+                  </td>
+                  <td>{PLATFORM_LABELS[s.platform]}</td>
+                  <td className="table__clip">{clip?.hook}</td>
+                  <td className="table__why">{s.rationale}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -439,6 +519,7 @@ function Export({ analysis, title }: { analysis: Analysis; title: string }) {
     const parts: string[] = [
       `# ${title || 'Recording'} — HOOKLINE output`, '',
       `${humanDuration(analysis.stats.durationSec)} · ${analysis.stats.wordCount.toLocaleString()} words · ${analysis.stats.clipCount} clips`, '',
+      ...(!analysis.source.hasRealTimings ? [timingNote, ''] : []),
       '## Chapters', '', chapters, '',
       '## Clips', '',
     ];
@@ -459,17 +540,18 @@ function Export({ analysis, title }: { analysis: Analysis; title: string }) {
   return (
     <div className="two-col">
       <div className="stack">
-        <h3>Take it out</h3>
+        <h3>Download files</h3>
+        {!analysis.source.hasRealTimings && <p className="timing-note">{timingNote}</p>}
         <p className="prose">
           Everything below was produced by the run above. The CLI in this repository writes the same
           package to a directory, including an ffmpeg script that renders each clip vertically with
           the captions burned in.
         </p>
         <div className="exports">
-          <Download name="hookline-output.md" body={bundle} type="text/markdown">Full package (Markdown)</Download>
+          <Download name="hookline-output.md" body={bundle} type="text/markdown">Clip notes and captions (Markdown)</Download>
           <Download name="schedule.csv" body={scheduleToCSV(analysis.schedule, analysis.clips)} type="text/csv">schedule.csv</Download>
           <Download name="chapters.txt" body={chapters} type="text/plain">chapters.txt</Download>
-          <Download name="analysis.json" body={JSON.stringify({ stats: analysis.stats, clips: analysis.clips, seo: analysis.seo, schedule: analysis.schedule }, null, 2)} type="application/json">analysis.json</Download>
+          <Download name="analysis.json" body={JSON.stringify({ hasRealTimings: analysis.source.hasRealTimings, stats: analysis.stats, clips: analysis.clips, seo: analysis.seo, schedule: analysis.schedule }, null, 2)} type="application/json">analysis.json</Download>
           {analysis.clips.map((c) => (
             <Download key={c.id} name={`${c.id}.srt`} body={c.srt} type="text/plain">{c.id}.srt</Download>
           ))}
@@ -481,11 +563,11 @@ function Export({ analysis, title }: { analysis: Analysis; title: string }) {
         </div>
       </div>
       <div className="stack">
-        <h3>What this run replaces</h3>
+        <h3>Included in this run</h3>
         <ul className="ledger">
           <li><span className="num">{analysis.stats.clipCount}</span> clips found and trimmed to topic boundaries</li>
           <li><span className="num">{analysis.clips.reduce((n, c) => n + c.titles.length, 0)}</span> platform titles inside their character limits</li>
-          <li><span className="num">{analysis.clips.reduce((n, c) => n + c.captions.length, 0)}</span> caption cues timed to the word</li>
+          <li><span className="num">{analysis.clips.reduce((n, c) => n + c.captions.length, 0)}</span> caption cues with estimated timing</li>
           <li><span className="num">{analysis.seo.chapters.length}</span> chapter markers</li>
           <li><span className="num">{analysis.schedule.length}</span> scheduled posts with placement reasons</li>
         </ul>

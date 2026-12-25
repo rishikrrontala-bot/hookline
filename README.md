@@ -151,7 +151,7 @@ src/engine/     dependency-free TypeScript. No DOM, no fs, no framework.
   schedule.ts     weekly placement
   enhance.ts      the optional Claude pass
 src/cli/        Node CLI — writes the export package
-src/app/        Vite + React workspace, and the WebGL attention terrain
+src/app/        Vite + React workspace and SVG attention curve
 ```
 
 ### Tests
@@ -172,9 +172,9 @@ same clips, every time, on any machine.
 ## Design
 
 The interface is documented in [DESIGN.md](DESIGN.md); product decisions in
-[PRODUCT.md](PRODUCT.md). The 3D terrain renders the analysed attention curve — height and heat
-are the measurement, not decoration — and everything it shows is also present as text and as a 2D
-curve, so it stills entirely under `prefers-reduced-motion`.
+[PRODUCT.md](PRODUCT.md). The layered SVG illustration uses a smoothed version of the attention
+curve. For exact clip ranges, use the timeline or the ranked list. Both work without WebGL.
+Plain-text transcripts use estimated timings. Check exported captions against the recording.
 
 ## Honest limits
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { Analysis, Clip, SignalName } from '../../engine/types';
 import { formatTimecode } from '../../engine/ingest';
 import { PLATFORM_LABELS } from '../../engine/generate/titles';
@@ -11,7 +11,7 @@ import { CopyField } from './CopyField';
 type Tab = 'copy' | 'captions' | 'thumbnail' | 'signals';
 
 const TABS: { key: Tab; label: string }[] = [
-  { key: 'copy', label: 'Copy' },
+  { key: 'copy', label: 'Post copy' },
   { key: 'captions', label: 'Captions' },
   { key: 'thumbnail', label: 'Thumbnail' },
   { key: 'signals', label: 'Signals' },
@@ -19,22 +19,36 @@ const TABS: { key: Tab; label: string }[] = [
 
 export function ClipDetail({ clip, analysis }: { clip: Clip; analysis: Analysis }) {
   const [tab, setTab] = useState<Tab>('copy');
+  const id = useId();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   const baseline = corpusMean(analysis);
   const withheld: SignalName[] = analysis.source.hasRealTimings ? [] : ['pace'];
+
+  const moveTab = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = (index + 1) % TABS.length; break;
+      case 'ArrowLeft': next = (index - 1 + TABS.length) % TABS.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = TABS.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setTab(TABS[next].key);
+    tabs.current[next]?.focus();
+  };
 
   return (
     <article className="detail" aria-labelledby={`detail-${clip.id}`}>
       <header className="detail__head">
         <div className="detail__ident">
-          <span className="detail__rank num">{String(clip.rank).padStart(2, '0')}</span>
           <div>
             <h3 id={`detail-${clip.id}`} className="detail__hook">{clip.hook}</h3>
             <p className="detail__meta num">
-              {formatTimecode(clip.start)}–{formatTimecode(clip.end)}
-              <span className="detail__dot">·</span>
-              {clip.durationSec.toFixed(0)}s
-              <span className="detail__dot">·</span>
-              {PATTERN_LABELS[clip.hookPattern]}
+              <span>Clip {clip.rank}</span>
+              <span className="detail__range">{formatTimecode(clip.start)}–{formatTimecode(clip.end)}</span>
+              <span>{clip.durationSec.toFixed(0)}s</span>
+              <span>{PATTERN_LABELS[clip.hookPattern]}</span>
               {clip.enhanced && <span className="detail__badge">Claude-rewritten</span>}
             </p>
           </div>
@@ -42,29 +56,37 @@ export function ClipDetail({ clip, analysis }: { clip: Clip; analysis: Analysis 
         <ScoreDial score={clip.score} />
       </header>
 
-      <p className="detail__why">
-        <span className="label">Selected because</span>
-        {clip.evidence.join(' · ')}
-      </p>
+      {clip.evidence.length > 0 && (
+        <div className="detail__why">
+          <strong>Why this clip?</strong>
+          <ul>{clip.evidence.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        </div>
+      )}
 
-      <nav className="tabs" role="tablist" aria-label="Clip output">
-        {TABS.map((t) => (
+      <div className="tabs" role="tablist" aria-label="Clip output">
+        {TABS.map((t, index) => (
           <button
             key={t.key}
+            id={`${id}-${t.key}`}
+            ref={(node) => { tabs.current[index] = node; }}
             role="tab"
             type="button"
+            tabIndex={tab === t.key ? 0 : -1}
             aria-selected={tab === t.key}
+            aria-controls={`${id}-panel`}
             className={`tabs__tab${tab === t.key ? ' is-active' : ''}`}
             onClick={() => setTab(t.key)}
+            onKeyDown={(event) => moveTab(event, index)}
           >
             {t.label}
           </button>
         ))}
-      </nav>
+      </div>
 
-      <div className="detail__body" role="tabpanel">
+      <div className="detail__body" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`} key={clip.id} tabIndex={0}>
         {tab === 'copy' && (
           <div className="stack">
+            <CopyField label="Hook" value={clip.hook} />
             {clip.titles.map((t) => (
               <CopyField
                 key={t.platform}
@@ -88,10 +110,10 @@ export function ClipDetail({ clip, analysis }: { clip: Clip; analysis: Analysis 
         {tab === 'captions' && (
           <div className="stack">
             <div className="captions__head">
-              <span className="label">{clip.captions.length} cues · vertical safe area</span>
+              <span>{clip.captions.length} caption cues</span>
               <div className="captions__actions">
-                <DownloadButton name={`${clip.id}.srt`} body={clip.srt} type="text/plain">SRT</DownloadButton>
-                <DownloadButton name={`${clip.id}.vtt`} body={clip.vtt} type="text/vtt">VTT</DownloadButton>
+                <DownloadButton name={`${clip.id}.srt`} body={clip.srt} type="text/plain">Download SRT</DownloadButton>
+                <DownloadButton name={`${clip.id}.vtt`} body={clip.vtt} type="text/vtt">Download VTT</DownloadButton>
               </div>
             </div>
             <ol className="captions">
@@ -175,7 +197,7 @@ function ScoreDial({ score }: { score: number }) {
   const filled = (score / 100) * circumference;
 
   return (
-    <div className="dial" role="img" aria-label={`Selection score ${score.toFixed(0)} out of 100`}>
+    <div className="dial" role="img" aria-label={`Selection score ${score.toFixed(0)} out of 100`} title="Selection score out of 100">
       <svg viewBox="0 0 64 64" width="64" height="64">
         <circle cx="32" cy="32" r={r} className="dial__track" />
         <circle
@@ -199,8 +221,10 @@ function DownloadButton({
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
+    document.body.append(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return <button type="button" className="btn btn--ghost btn--sm" onClick={download}>{children}</button>;
 }

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyze, corpusMean } from '../../engine/pipeline';
-import { formatTimecode, humanDuration } from '../../engine/ingest';
+import { formatTimecode } from '../../engine/ingest';
 import { SIGNAL_LABELS, SIGNAL_DESCRIPTIONS, SIGNAL_WEIGHTS } from '../../engine/signals';
 import { PLATFORM_LABELS } from '../../engine/generate/titles';
 import { PATTERN_LABELS } from '../../engine/generate/hooks';
 import { renderThumbnailSVG } from '../../engine/generate/thumbnail';
 import type { SignalName } from '../../engine/types';
-import { AttentionTerrain } from '../three/AttentionTerrain';
+import { SignalPreview } from './SignalPreview';
 import { Logo } from './Logo';
 import sampleSRT from '../../../samples/the-algorithm-episode.srt?raw';
 
@@ -36,95 +36,45 @@ function useRevealOnce<T extends HTMLElement>() {
 export function Landing({ onEnter }: { onEnter: () => void }) {
   // The demo analysis is the real thing, run in this tab. Every figure on this
   // page is read out of it — nothing here is written copy pretending to be data.
-  const { demo, elapsedMs } = useMemo(() => {
-    const t0 = performance.now();
-    const result = analyze(sampleSRT, { clipCount: 6, sourceTitle: 'Why your channel stalled at 900 subscribers' });
-    return { demo: result, elapsedMs: performance.now() - t0 };
-  }, []);
-
-  const [reveal, setReveal] = useState(0);
+  const demo = useMemo(() => analyze(sampleSRT, {
+    clipCount: 6, maxClipSec: 60, sourceTitle: 'Why your channel stalled at 900 subscribers',
+  }), []);
   const baseline = useMemo(() => corpusMean(demo), [demo]);
   const hero = demo.clips[0];
-
-  const terrain = useMemo(() => {
-    const dur = demo.stats.durationSec || 1;
-    return {
-      curve: demo.curve.map((p) => p.v),
-      clips: demo.clips.map((c) => ({ start: c.start / dur, end: c.end / dur, score: c.score / 100 })),
-      boundaries: demo.boundaries.map((b) => b.timeSec / dur),
-    };
-  }, [demo]);
-
-  // The one authored moment: the terrain builds itself once, on arrival.
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setReveal(1); return; }
-    const id = window.setTimeout(() => setReveal(1), 320);
-    return () => window.clearTimeout(id);
-  }, []);
-
   const signals = useRevealOnce<HTMLElement>();
   const boundaries = useRevealOnce<HTMLElement>();
 
   return (
     <>
-      {/* Scrolls away with the hero rather than following the reader: the page
-          is short, and both calls to action are already inside it. */}
       <header className="masthead">
         <div className="shell masthead__inner">
-          <Logo size={26} />
-          <a
-            className="masthead__link"
-            href="https://github.com/rishikrrontala-bot/hookline"
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            Source
-          </a>
+          <Logo size={32} />
+          <nav aria-label="Overview">
+            <a href="#measurement">How it works</a>
+            <a href="#output">Sample output</a>
+            <a href="https://github.com/rishikrrontala-bot/hookline" target="_blank" rel="noreferrer noopener">GitHub</a>
+          </nav>
+          <button type="button" className="btn" onClick={onEnter}>Open workspace</button>
         </div>
       </header>
-
-      <main id="main">
-      {/* ── Hero ─────────────────────────────────────────────────────────── */}
-      <section className="hero">
-        <AttentionTerrain
-          curve={terrain.curve}
-          clips={terrain.clips}
-          boundaries={terrain.boundaries}
-          reveal={reveal}
-          view="hero"
-          className="hero__canvas"
-        />
-        <div className="hero__veil" aria-hidden="true" />
-
-        <div className="shell hero__content">
-          <h1 className="hero__title">
-            Your recording has an<br />attention curve.
-          </h1>
-          <p className="hero__lede">
-            HOOKLINE measures it, cuts at the points where the subject actually changes, and hands
-            back a publishable week — clips, hooks, captions, platform titles, chapters and a posting
-            schedule. It runs in this tab. No account, no upload, no API key.
-          </p>
-
-          <div className="hero__actions">
-            <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>
-              Analyse a transcript
-            </button>
-            <a className="btn btn--ghost btn--lg" href="#measurement">See what it measures</a>
+      <main id="main" tabIndex={-1}>
+        <section className="hero">
+          <div className="shell hero__content">
+            <div className="hero__copy">
+              <h1>Find your<br/>best clips.</h1>
+              <p>Turn a long transcript into ranked clip ideas, complete with timestamps, captions and a posting schedule.</p>
+              <div className="hero__actions">
+                <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>Analyse a transcript</button>
+                <a className="btn btn--lg" href="#sample">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M4 2.8Q4 1.5 5.2 2.2L14 7.4Q15 8 14 8.6L5.2 13.8Q4 14.5 4 13.2Z"/></svg>
+                  Try the sample
+                </a>
+              </div>
+              <small><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 018 0v2M10 12v2"/></svg>Runs in your browser. No uploads or sign-up.</small>
+            </div>
+            <SignalPreview analysis={demo} />
           </div>
-
-          <dl className="proof">
-            <Proof label="Analysed just now" value={`${elapsedMs.toFixed(0)}ms`} note="in this browser tab" />
-            <Proof label="Recording" value={humanDuration(demo.stats.durationSec)} note={`${demo.stats.wordCount.toLocaleString()} words`} />
-            <Proof label="Windows evaluated" value={demo.stages.find((s) => s.key === 'extract')?.detail.split(' ')[0] ?? '—'} note={`→ ${demo.stats.clipCount} clips`} />
-            <Proof label="Output" value={`${demo.clips.reduce((n, c) => n + c.titles.length, 0)}`} note="titles, all inside their limits" />
-          </dl>
-        </div>
-
-        <div className="hero__hint" aria-hidden="true">
-          <span className="label">The ridge is the measurement</span>
-        </div>
-      </section>
+        </section>
 
       {/* ── The measurement ──────────────────────────────────────────────── */}
       <section
@@ -136,11 +86,9 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
           <div className="section__head">
             <h2>Eight signals, scored per sentence</h2>
             <p className="section__lede prose">
-              Most clip tools ask a language model to pick the good parts, and it returns the parts
-              that summarise well — which is the opposite of what holds attention. HOOKLINE scores
-              every sentence across eight independent linguistic signals, smooths them into a
-              continuous curve, and cuts against that. The weights below are the model. They are
-              printed here because a score you cannot interrogate is a score you cannot trust.
+              Hookline scores each sentence, then smooths the scores into an attention curve.
+              The bars show how much each signal contributes. The markers show the sample transcript’s
+              average for each signal. The scores estimate attention from language alone.
             </p>
           </div>
 
@@ -183,7 +131,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
       >
         <div className="shell boundaries__grid">
           <div>
-            <h2>A clip that ends mid-thought is a defect</h2>
+            <h2>Where does the topic change?</h2>
             <p className="prose">
               Duration is the wrong unit to cut on. HOOKLINE slides two windows across the transcript
               and measures how much vocabulary they share — where that overlap collapses, the subject
@@ -259,14 +207,13 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
 
       {/* ── Output ───────────────────────────────────────────────────────── */}
       {hero && (
-        <section className="section output-section">
+        <section id="output" className="section output-section">
           <div className="shell">
             <div className="section__head">
-              <h2>Then it finishes the job</h2>
+              <h2>Inside the top-ranked clip</h2>
               <p className="section__lede prose">
-                A clip without captions, titles, tags and a slot on the calendar is homework. This is
-                the top-ranked clip from the recording above, exactly as the engine produced it —
-                every field below is generated, none of it is written for this page.
+                Compare the titles for each platform, check caption timing and find the frame
+                to use for the thumbnail. These suggestions come from the sample transcript.
               </p>
             </div>
 
@@ -300,7 +247,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
                   </div>
                   <div className="showcase__field">
                     <dt>Captions</dt>
-                    <dd>{hero.captions.length} cues, timed to the word · SRT and VTT</dd>
+                    <dd>{hero.captions.length} caption cues with estimated timing (SRT and VTT)</dd>
                   </div>
                   <div className="showcase__field">
                     <dt>Thumbnail</dt>
@@ -336,8 +283,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
         <div className="shell close">
           <h2>Bring a transcript.</h2>
           <p className="prose">
-            SRT, WebVTT, a pasted YouTube transcript, or plain prose. Nothing leaves the tab, and the
-            result is complete before any model is involved.
+            SRT, WebVTT, a pasted YouTube transcript, or plain prose. The analysis runs locally in your browser.
           </p>
           <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>
             Open the workspace
@@ -353,8 +299,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
         <div className="shell footer__inner">
           <Logo size={22} />
           <p className="footer__note">
-            Built for the AI Content Engine Hackathon. Sample transcripts are written for this
-            project; no user, customer or performance data stands behind anything on this page.
+            Built by Rishik Rontala. The examples use transcripts written for Hookline.
           </p>
           <a
             className="masthead__link"
@@ -368,15 +313,5 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
       </footer>
     </main>
     </>
-  );
-}
-
-function Proof({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="proof__item">
-      <dt className="label">{label}</dt>
-      <dd className="proof__value num">{value}</dd>
-      <dd className="proof__note">{note}</dd>
-    </div>
   );
 }

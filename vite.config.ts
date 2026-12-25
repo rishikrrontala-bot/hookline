@@ -9,10 +9,5 @@ export default defineConfig({
   server: { port: 5273, host: true },
   build: {
     target: 'es2022',
-    rollupOptions: {
-      output: {
-        manualChunks: { three: ['three', '@react-three/fiber', '@react-three/drei'] },
-      },
-    },
   },
 });
