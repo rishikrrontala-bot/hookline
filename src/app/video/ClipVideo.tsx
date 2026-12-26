@@ -36,6 +36,7 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
   const exporting = progress !== null;
   const { auto, setAuto, scan, busy, path, manual, setManual } = useFraming(file, clip.start, clip.end, ready);
   const crop = path ?? manual;
+  const switches = path?.switches ?? [];
 
   function changeFraming(next: boolean) {
     if (next === auto) return;
@@ -115,6 +116,14 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
     const video = media.current;
     if (!video) return;
     setPosition(Math.max(0, Math.min(length, video.currentTime - clip.start)));
+  }
+
+  function seekTo(second: number) {
+    const video = media.current;
+    if (!video || !ready || exporting) return;
+    const next = Math.max(0, Math.min(length, second));
+    video.currentTime = Math.min(clip.start + next, video.duration);
+    setPosition(next);
   }
 
   async function togglePlay() {
@@ -220,13 +229,7 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
             value={position}
             aria-valuetext={`${position.toFixed(1)} seconds of ${length.toFixed(1)}`}
             disabled={!ready || exporting}
-            onChange={(event) => {
-              const video = media.current;
-              const next = Number(event.currentTarget.value);
-              if (!video) return;
-              video.currentTime = Math.min(clip.start + next, video.duration);
-              setPosition(next);
-            }}
+            onChange={(event) => seekTo(Number(event.currentTarget.value))}
           />
         </label>
         <div className="framing">
@@ -242,10 +245,37 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
           </div>
           {auto && <p className="clip-video__note" role="status">
             {scan.status === 'scanning' ? 'Finding faces… ' + scan.percent + '%'
-              : scan.status === 'tracked' ? 'Tracking active. Preview the framing before export.'
+              : scan.status === 'tracked' ? switches.length
+                ? `Tracking active. ${switches.length} speaker ${switches.length === 1 ? 'switch' : 'switches'} detected.`
+                : 'Tracking active. No speaker switches detected.'
               : scan.status === 'empty' ? 'No clear face found. Using a fixed crop.'
               : 'Tracking unavailable. Using a fixed crop. Switch to manual to adjust.'}
           </p>}
+          {switches.length > 0 && (
+            <details className="framing__switches">
+              <summary>Review speaker switches</summary>
+              <p className="clip-video__note">Jump just before a switch in the preview.</p>
+              <ul className="framing__switch-list">
+                {switches.map((second) => {
+                  const tenths = Math.round(second * 10);
+                  const time = formatClock(tenths / 10) + '.' + (tenths % 10);
+                  return (
+                    <li key={second}>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        aria-label={`Seek before speaker switch at ${time}`}
+                        disabled={!ready || exporting}
+                        onClick={() => seekTo(second - 0.75)}
+                      >
+                        {time}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          )}
           {(!auto || (!busy && !path)) && (
             <label className="clip-video__range">
               <span>Crop position <span className="clip-video__hint">{cropDirection}</span></span>

@@ -3,7 +3,7 @@ import { buildFaceTrack, type FaceFrame, type FaceSample, type FaceTrack } from 
 
 export type { FaceTrack };
 
-const SAMPLE_INTERVAL = 0.2;
+const SAMPLE_INTERVAL = 0.1;
 const CHROMA_WIDTH = 12;
 const CHROMA_HEIGHT = 8;
 const TILE_SIZE = 0.58;
@@ -29,6 +29,7 @@ function readFaces(result: FaceLandmarkerResult): FaceSample[] {
       y: (top.y + bottom.y) / 2,
       width,
       height,
+      lip: Math.abs(landmarks[14].y - landmarks[13].y) / height,
       jaw: result.faceBlendshapes[index]?.categories.find(category => category.categoryName === 'jawOpen')?.score ?? 0,
     }];
   });
@@ -39,11 +40,16 @@ function detectFaces(
   frame: HTMLCanvasElement | OffscreenCanvas,
   zoom: CanvasRenderingContext2D | null,
   previousFaces: FaceSample[],
+  discover: boolean,
 ): FaceSample[] {
-  const full = readFaces(detector.detect(frame));
-  if (full.length || !zoom) return full;
+  const full = mergeFaces(readFaces(detector.detect(frame)));
+  if (!zoom || full.length >= 4) return full;
+  // Full-frame detection can find a host but miss a smaller cohost.
+  // Recheck missing seats and periodically search the opposite side.
+  const missing = previousFaces.filter(face => !full.some(other => sameFace(other, face)));
+  if (full.length && !missing.length && !discover) return full;
 
-  zoom.filter = 'brightness(1.55)';
+  zoom.filter = full.length ? 'none' : 'brightness(1.55)';
   const scan = (tile: Tile) => {
     const width = frame.width * tile.size;
     const height = frame.height * tile.size;
@@ -62,7 +68,7 @@ function detectFaces(
 
   // Full frames can hide a small face when the model resizes its input. Once
   // a small face is found, zoom around it before scanning the other tiles.
-  const nearby = previousFaces.flatMap(face => {
+  const nearby = missing.flatMap(face => {
     const size = face.width < 0.075 ? 0.42 : TILE_SIZE;
     return scan({
       x: Math.max(0, Math.min(1 - size, face.x - size / 2)),
@@ -70,7 +76,13 @@ function detectFaces(
       size,
     });
   });
-  if (nearby.length) return mergeFaces(nearby);
+  const known = mergeFaces([...full, ...nearby]);
+  if (known.length && !discover) return known;
+  if (known.length) {
+    const sides = [0, 1 - TILE_SIZE].filter(x =>
+      !known.some(f => Math.abs(f.x - x - TILE_SIZE / 2) < 0.19));
+    return mergeFaces([...known, ...sides.flatMap(x => scan({ x, y: 0.1, size: TILE_SIZE }))]);
+  }
 
   const edge = 1 - TILE_SIZE;
   const wide = mergeFaces([0, edge].flatMap(y => [0, edge].flatMap(x => scan({ x, y, size: TILE_SIZE }))));
@@ -79,10 +91,18 @@ function detectFaces(
   return mergeFaces([0.12, 0.33].flatMap(y => [0.05, 0.29, 0.53].flatMap(x => scan({ x, y, size }))));
 }
 
+function sameFace(a: FaceSample, b: FaceSample) {
+  return Math.abs(a.x - b.x) < Math.max(a.width, b.width) * 0.5
+    && Math.abs(a.y - b.y) < Math.max(a.height, b.height) * 0.5;
+}
+
 function mergeFaces(faces: FaceSample[]) {
-  return faces.filter((face, index) => !faces.slice(0, index).some(seen =>
-    Math.abs(face.x - seen.x) < Math.max(face.width, seen.width) * 0.5
-    && Math.abs(face.y - seen.y) < Math.max(face.height, seen.height) * 0.5));
+  const unique: FaceSample[] = [];
+  for (const face of faces) {
+    if (!unique.some(other => sameFace(other, face))) unique.push(face);
+    if (unique.length === 4) break;
+  }
+  return unique;
 }
 
 function sceneChanged(previous: Uint8ClampedArray, next: Uint8ClampedArray) {
@@ -126,8 +146,8 @@ export async function trackFaces(
       baseOptions: { modelAssetPath: assets + 'face-landmarker.task', delegate: 'CPU' },
       runningMode: 'IMAGE',
       numFaces: 4,
-      minFaceDetectionConfidence: 0.45,
-      minFacePresenceConfidence: 0.45,
+      minFaceDetectionConfidence: 0.32,
+      minFacePresenceConfidence: 0.35,
       outputFaceBlendshapes: true,
     });
     signal.throwIfAborted();
@@ -167,7 +187,7 @@ export async function trackFaces(
         // Check the full frame every time, but avoid ten extra tile passes
         // per sample on slides, screen recordings and other faceless shots.
         const searchTiles = misses < 3 || index % 5 === 0;
-        faces = detectFaces(detector, sample.canvas, searchTiles ? zoom : null, previousFaces);
+        faces = detectFaces(detector, sample.canvas, searchTiles ? zoom : null, previousFaces, cut || index % 4 === 0);
         if (faces.length) { previousFaces = faces; misses = 0; }
         else misses++;
       }

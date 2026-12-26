@@ -7,7 +7,7 @@
 Hookline reads the audio locally with MediaBunny and transcribes it with [Whisper Base English](https://huggingface.co/onnx-community/whisper-base.en) using Transformers.js. The first run downloads the model and WebAssembly runtime. Your video stays in the browser.
 
 1. Pick a ranked clip and press **Play**. The preview starts muted.
-2. **Follow speaker** scans the selected clip and moves the vertical crop as the person moves. Choose **Manual crop** for a fixed frame. Open **Review and edit captions**. Selecting a line seeks to it. Check names and numbers before exporting.
+2. **Follow speaker** scans the selected clip and follows the person speaking. When several faces are visible, sustained changes in mouth movement trigger a cut to the next speaker. Open **Review speaker switches** to jump just before each detected change. Choose **Manual crop** for a fixed frame. Open **Review and edit captions**. Selecting a line seeks to it. Check names and numbers before exporting.
 3. Choose **Export video**, keep the tab visible for the duration of the clip, then download the 720 × 1280 video. Captions are burned in and the original audio is included. The browser chooses MP4 or WebM.
 
 The browser checks for audible gaps in the transcript and retries those sections in shorter windows. The initial speech model download is about 77 MB, plus runtime files.

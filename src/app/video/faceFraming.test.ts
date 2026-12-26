@@ -43,15 +43,56 @@ describe('automatic face framing', () => {
     ], landscape)!;
     expect(track.at(0.39)).toBeCloseTo(track.at(0.2));
     expect(track.at(0.4) - track.at(0.39)).toBeGreaterThan(0.7);
+    expect(track.switches).toEqual([]);
   });
 
-  it('favors consistent mouth motion when two nearby subjects are visible', () => {
+  it('opens on the speaker even when a larger listener is visible', () => {
     const frames = Array.from({ length: 12 }, (_, i) => frame(i * 0.2, [
-      face(0.25), face(0.73, i % 2 ? 0.39 : 0),
+      { ...face(0.25), width: 0.25 }, face(0.73, i % 2 ? 0.39 : 0),
     ]));
     const track = buildFaceTrack(frames, landscape)!;
-    expect(track.at(0)).toBeLessThan(0.25);
+    expect(track.at(0)).toBeGreaterThan(0.72);
     expect(track.at(2)).toBeGreaterThan(0.72);
+    expect(track.switches).toEqual([]);
+  });
+
+  it('cuts between three speakers without panning ahead of a handoff', () => {
+    const positions = [0.25, 0.5, 0.75];
+    const talkers = [0, 2, 1, 0];
+    const frames = Array.from({ length: 48 }, (_, i) => frame(i * 0.2, positions.map((x, person) => ({
+      ...face(x),
+      lip: person === talkers[Math.floor(i / 12)] && i % 2 ? 0.14 : 0.026,
+    }))));
+    const track = buildFaceTrack(frames, landscape)!;
+    expect(track.switches).toHaveLength(3);
+    expect(track.at(1)).toBeLessThan(0.25);
+    expect(track.at(3)).toBeGreaterThan(0.75);
+    expect(track.at(5.5)).toBeCloseTo(0.5);
+    expect(track.at(8)).toBeLessThan(0.25);
+    const [first] = track.switches;
+    expect(first).toBeGreaterThanOrEqual(2.2);
+    expect(first).toBeLessThanOrEqual(2.8);
+    expect(track.at(first) - track.at(first - 0.001)).toBeGreaterThan(0.7);
+  });
+
+  it('does not label a short camera dissolve as a speaker change', () => {
+    const frames = Array.from({ length: 36 }, (_, i) => frame(i / 10, [
+      ...(i < 15 ? [face(0.3)] : []),
+      ...(i >= 13 ? [face(0.7, i % 2 ? 0.35 : 0)] : []),
+    ]));
+    const track = buildFaceTrack(frames, landscape)!;
+    expect(track.at(2)).toBeGreaterThan(0.7);
+    expect(track.switches).toEqual([]);
+  });
+
+  it('holds framing through a listener smile and brief isolated reaction', () => {
+    const frames = Array.from({ length: 40 }, (_, i) => frame(i * 0.2, [
+      face(0.25, i < 9 && i % 2 ? 0.3 : 0),
+      { ...face(0.73, i === 18 ? 0.55 : i >= 24 ? 0.35 : 0), width: 0.2 },
+    ]));
+    const track = buildFaceTrack(frames, landscape)!;
+    expect(track.at(7)).toBeLessThan(0.25);
+    expect(track.switches).toEqual([]);
   });
 
   it('rejects an isolated false opening detection before a stable speaker', () => {

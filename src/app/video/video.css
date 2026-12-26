@@ -149,6 +149,18 @@
 .framing__modes button:enabled:hover { color: white; border-color: var(--rim); }
 .framing__modes button:disabled { cursor: not-allowed; opacity: .7; }
 .framing__modes svg { flex: none; }
+.framing__switches summary { cursor: pointer; padding-block: .5rem; font-weight: 600; }
+.framing__switch-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  max-height: 10rem;
+  overflow: auto;
+  margin-top: .35rem;
+  padding: .25rem;
+  list-style: none;
+}
+.framing__switch-list .btn { min-height: 44px; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {
   .framing__modes button[aria-pressed='true'] { border: 2px solid Highlight; }
 }
