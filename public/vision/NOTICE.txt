@@ -1,0 +1,10 @@
+Google MediaPipe Face Landmarker
+https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+
+Unmodified MediaPipe task bundle
+https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+SHA-256 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+
+The matching JavaScript and WebAssembly runtime comes from @mediapipe/tasks-vision.
+https://github.com/google-ai-edge/mediapipe
+See Apache-2.0.txt for the license.

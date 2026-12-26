@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RATE, toTranscript, windows } from './speech';
+import { RATE, speechGaps, toTranscript, windows } from './speech';
 import { ingest } from '../../engine/ingest';
 import { analyze } from '../../engine/pipeline';
 import { correctedClip } from './captionEdits';
@@ -27,6 +27,20 @@ describe('video transcription', () => {
   it('filters silence tags and incomplete or reversed timestamps', () => {
     expect(toTranscript([{timestamp:[0,1], text:'[Music]'}, {timestamp:[2,1], text:'bad'}], 2)).toBe('');
     expect(toTranscript([{timestamp:[1,null], text:'Last sentence.'}], 3)).toContain('00:00:03,000');
+  });
+  it('retries audible omissions while leaving covered sections and silence alone', () => {
+    const audio = new Float32Array(20 * RATE);
+    audio.fill(0.15, 0, 3 * RATE);
+    audio.fill(0.08, 9 * RATE, 11 * RATE);
+    audio.fill(0.15, 13 * RATE, 16 * RATE);
+    audio[17 * RATE] = 1;
+    expect(speechGaps(audio, [
+      { text: 'The first sentence.', timestamp: [0, 3] },
+      { text: 'The final sentence.', timestamp: [13, 16] },
+    ])).toEqual([[3, 13]]);
+    expect(speechGaps(audio, [
+      { text: 'The full passage.', timestamp: [0, null] },
+    ])).toEqual([]);
   });
   it('can make one short video cut without changing transcript-only defaults', () => {
     expect(analyze(srt).clips).toHaveLength(0);

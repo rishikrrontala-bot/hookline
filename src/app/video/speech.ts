@@ -38,3 +38,29 @@ export function toTranscript(chunks: Segment[], duration: number) {
   });
   return lines.join('\n\n');
 }
+
+/** Locate uncovered stretches with enough audible material for a bounded retry. */
+export function speechGaps(samples: Float32Array, segments: Segment[]) {
+  const duration = samples.length / RATE;
+  const ranges: [number, number][] = [];
+  let coveredThrough = 0;
+  for (const [index, segment] of segments.entries()) {
+    const [start, end] = segment.timestamp;
+    if (start > coveredThrough) ranges.push([coveredThrough, start]);
+    coveredThrough = Math.max(coveredThrough, end ?? segments[index + 1]?.timestamp[0] ?? duration);
+  }
+  if (coveredThrough < duration) ranges.push([coveredThrough, duration]);
+
+  const block = RATE / 10;
+  return ranges.filter(([start, end]) => {
+    if (end - start < 2) return false;
+    let voicedBlocks = 0;
+    for (let from = Math.ceil(start * RATE); from + block <= end * RATE; from += block) {
+      let squares = 0;
+      for (let i = from; i < from + block; i += 4) squares += samples[i] ** 2;
+      if (squares / (block / 4) > 0.005 ** 2) voicedBlocks++;
+      if (voicedBlocks >= 5) return true;
+    }
+    return false;
+  });
+}

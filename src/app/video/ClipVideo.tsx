@@ -8,6 +8,7 @@ import {
   renderClip,
   sourceCoversClip,
 } from './renderClip';
+import { useFraming } from './useFraming';
 import './video.css';
 
 type Download = { url: string; name: string };
@@ -24,7 +25,6 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
   const [url, setUrl] = useState('');
   const [duration, setDuration] = useState<number | null>(null);
   const [position, setPosition] = useState(0);
-  const [crop, setCrop] = useState(0.5);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const [error, setError] = useState('');
@@ -34,6 +34,16 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
   const length = clip.end - clip.start;
   const ready = duration !== null && sourceCoversClip(duration, clip);
   const exporting = progress !== null;
+  const { auto, setAuto, scan, busy, path, manual, setManual } = useFraming(file, clip.start, clip.end, ready);
+  const crop = path ?? manual;
+
+  function changeFraming(next: boolean) {
+    if (next === auto) return;
+    if (!next && path) setManual(path.at(position));
+    setAuto(next);
+    setDownload(null);
+    setNotice('');
+  }
 
   useEffect(() => {
     const objectUrl = URL.createObjectURL(file);
@@ -124,7 +134,7 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
   }
 
   async function exportVideo() {
-    if (!url || !ready || activeExport.current) return;
+    if (!url || !ready || busy || activeExport.current) return;
     const controller = new AbortController();
     activeExport.current = controller;
     media.current?.pause();
@@ -219,20 +229,38 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
             }}
           />
         </label>
-        <label className="clip-video__range">
-          <span>Crop position <span className="clip-video__hint">{cropDirection}</span></span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={Math.round(crop * 100)}
-            disabled={!ready || exporting}
-            onChange={(event) => {
-              setCrop(Number(event.currentTarget.value) / 100);
-              setDownload(null);
-            }}
-          />
-        </label>
+        <div className="framing">
+          <div className="framing__modes" role="group" aria-label="Vertical framing">
+            <button type="button" disabled={exporting} aria-pressed={auto} onClick={() => changeFraming(true)}>
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="M2 7V3h5m6 0h5v4m0 6v4h-5m-6 0H2v-4" />
+                <circle cx="10" cy="9" r="3" /><path d="M5 15q5-5 10 0" />
+              </svg>
+              Follow speaker
+            </button>
+            <button type="button" disabled={exporting} aria-pressed={!auto} onClick={() => changeFraming(false)}>Manual crop</button>
+          </div>
+          {auto && <p className="clip-video__note" role="status">
+            {scan.status === 'scanning' ? 'Finding faces… ' + scan.percent + '%'
+              : scan.status === 'tracked' ? 'Tracking active. Preview the framing before export.'
+              : scan.status === 'empty' ? 'No clear face found. Using a fixed crop.'
+              : 'Tracking unavailable. Using a fixed crop. Switch to manual to adjust.'}
+          </p>}
+          {(!auto || (!busy && !path)) && (
+            <label className="clip-video__range">
+              <span>Crop position <span className="clip-video__hint">{cropDirection}</span></span>
+              <input
+                type="range" min={0} max={100} value={Math.round(manual * 100)}
+                disabled={!ready || exporting}
+                onChange={event => {
+                  setManual(Number(event.currentTarget.value) / 100);
+                  setDownload(null);
+                  setNotice('');
+                }}
+              />
+            </label>
+          )}
+        </div>
         <details className="clip-video__editor">
           <summary>Review and edit captions</summary>
           <p className="clip-video__note">Select a line to preview it. Changes apply to this clip and its downloads until you run analysis again.</p>
@@ -265,7 +293,7 @@ export function ClipVideo({ file, clip, onCorrect }: { file: File; clip: Clip; o
           </div>
         </details>
         <div className="clip-video__actions">
-          <button type="button" className="btn btn--primary btn--sm" disabled={!ready || exporting || !supported} onClick={() => void exportVideo()}>
+          <button type="button" className="btn btn--primary btn--sm" disabled={!ready || busy || exporting || !supported} onClick={() => void exportVideo()}>
             {exporting ? 'Exporting…' : 'Export video'}
           </button>
           {exporting && (

@@ -62,7 +62,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
           <div className="shell hero__content">
             <div className="hero__copy">
               <h1>Find your<br/>best clips.</h1>
-              <p>Turn an English video into ranked vertical clips. Hookline transcribes the speech, adds captions and lets you preview each cut before downloading.</p>
+              <p>Turn an English video into ranked vertical clips. Hookline follows the speaker, adds captions and lets you preview each cut.</p>
               <div className="hero__actions">
                 <button type="button" className="btn btn--primary btn--lg" onClick={onEnter}>Start clipping</button>
                 <a className="btn btn--lg" href="#sample">

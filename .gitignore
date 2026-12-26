@@ -6,3 +6,4 @@ out
 .env
 .env.local
 tools/demo/out
+public/vision/wasm/

@@ -293,7 +293,7 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
               {videoFile ? (
                 <p className="ws__video-name" title={videoFile.name}>{videoFile.name}</p>
               ) : (
-                <p id="video-formats">Drop an MP4, WebM, or MOV with English speech. Up to 2 hours. First use downloads the speech model.</p>
+                <p id="video-formats">Drop an MP4, WebM, or MOV with English speech. Up to 2 hours. First use downloads a 77 MB speech model plus runtime files.</p>
               )}
             </div>
             <div className="ws__video-actions">
@@ -499,7 +499,7 @@ export function Workspace({ onExit, initialSample = false }: { onExit: () => voi
               </div>
               {!analysis.source.hasRealTimings && <p className="timing-note">{timingNote}</p>}
               {videoFile && analysis.source.hasRealTimings && (
-                <p className="timing-note">Select a clip below to preview the crop, correct captions and export video.</p>
+                <p className="timing-note">Select a clip to follow the speaker, review captions and export video.</p>
               )}
               <AttentionStrip analysis={analysis} selectedId={selected.id} onSelect={id => { setSelectedId(id); setPanel('clips'); }} />
             </section>

@@ -3,6 +3,9 @@ import type { Clip } from '../../engine/types';
 export const FRAME_WIDTH = 720;
 export const FRAME_HEIGHT = 1280;
 
+/** Preview and export use the same clip-relative clock, even after seeking. */
+export type Framing = number | { at(seconds: number): number };
+
 type Caption = Pick<Clip, 'captions'>['captions'][number];
 
 export function coverCrop(width: number, height: number, position: number) {
@@ -27,10 +30,11 @@ export function drawFrame(
   video: HTMLVideoElement,
   captions: Caption[],
   seconds: number,
-  cropPosition: number,
+  cropPosition: Framing,
 ) {
   if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
-  const crop = coverCrop(video.videoWidth, video.videoHeight, cropPosition);
+  const offset = typeof cropPosition === 'number' ? cropPosition : cropPosition.at(seconds);
+  const crop = coverCrop(video.videoWidth, video.videoHeight, offset);
   ctx.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
   const cue = captionAt(captions, seconds);
   if (!cue?.text.trim()) return;
@@ -132,7 +136,7 @@ function startAudio(audio: AudioContext, signal: AbortSignal) {
 export async function renderClip(
   url: string,
   clip: Clip,
-  cropPosition: number,
+  cropPosition: Framing,
   signal: AbortSignal,
   report: (progress: number) => void,
 ) {
@@ -213,7 +217,7 @@ function recordPlayback(
   video: HTMLVideoElement,
   clip: Clip,
   ctx: CanvasRenderingContext2D,
-  cropPosition: number,
+  cropPosition: Framing,
   signal: AbortSignal,
   report: (progress: number) => void,
 ) {

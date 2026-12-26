@@ -4,11 +4,15 @@
 
 [Open Hookline](https://rishikrrontala-bot.github.io/hookline/). Choose **Start clipping**, then **Choose video**. For best results use a recent desktop Chrome with an MP4 containing English speech.
 
-Hookline reads the audio locally with MediaBunny and transcribes it with [Whisper Tiny English](https://huggingface.co/onnx-community/whisper-tiny.en) using Transformers.js. The first run downloads the model and WebAssembly runtime. Your video stays in the browser.
+Hookline reads the audio locally with MediaBunny and transcribes it with [Whisper Base English](https://huggingface.co/onnx-community/whisper-base.en) using Transformers.js. The first run downloads the model and WebAssembly runtime. Your video stays in the browser.
 
 1. Pick a ranked clip and press **Play**. The preview starts muted.
-2. Adjust the crop and open **Review and edit captions**. Selecting a line seeks to it. Check names and numbers before exporting.
+2. **Follow speaker** scans the selected clip and moves the vertical crop as the person moves. Choose **Manual crop** for a fixed frame. Open **Review and edit captions**. Selecting a line seeks to it. Check names and numbers before exporting.
 3. Choose **Export video**, keep the tab visible for the duration of the clip, then download the 720 × 1280 video. Captions are burned in and the original audio is included. The browser chooses MP4 or WebM.
+
+The browser checks for audible gaps in the transcript and retries those sections in shorter windows. The initial speech model download is about 77 MB, plus runtime files.
+
+[MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) estimates face position and mouth movement locally. Hookline uses the same crop path while seeking, previewing and exporting. It keeps paths in memory for the current file. No face templates or video frames are saved by the tracker.
 
 You can also use a transcript alone to generate titles, subtitles, chapters, thumbnail ideas and a schedule. See [limitations](LIMITATIONS.md) for compatibility and timing details.
 
